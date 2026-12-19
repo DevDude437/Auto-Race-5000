@@ -1,5 +1,5 @@
 # Auto-Race-5000 🏎️
-Use your arrow keys to move your car, but don't hit other cars! Game is in early Beta.
+Use your arrow keys to move your car to collect energy and cross the finish line! But don't crash into other cars, which you lose a life if you do. Game is in early Beta.
 ## Prerequisites
 * A computer
 * Python
