@@ -7,47 +7,62 @@ class DriveGame(Entity):
     ROAD_LENGTH = 100
     ROAD_COUNT = 10
     ROAD_Z_SPAN = ROAD_LENGTH * ROAD_COUNT
-    MAX_SPEED = 80.0
+
+    FINISH_DISTANCE = 2500
+    TARGET_ORBS = 12
+    STARTING_TIME = 100
+
+    LANES = (-3.5, 0, 3.5)
 
     def __init__(self):
         super().__init__()
 
-        window.title = "Open Road"
-        window.color = color.rgb(135, 190, 235)
+        window.title = "Neon Highway: Orb Run"
+        window.color = color.rgb(120, 185, 225)
         window.fps_counter.enabled = True
 
         self.rng = random.Random()
+        self.distance = 0.0
         self.speed = 0.0
+        self.nitro = 100.0
+        self.time_left = self.STARTING_TIME
+        self.orbs = 0
+        self.lives = 3
+        self.game_over = False
+        self.invulnerable = 0.0
         self.reset_was_pressed = False
+        self.boost_was_pressed = False
 
         self.road_segments = []
         self.road_markers = []
         self.scenery = []
         self.traffic = []
+        self.pickups = []
 
-        self.make_lighting()
+        self.make_world()
         self.make_road()
         self.make_scenery()
         self.car = self.make_player_car()
         self.make_traffic()
+        self.make_pickups()
+        self.make_finish_gate()
         self.make_hud()
         self.set_camera()
 
-    def make_lighting(self):
-        self.sky = Sky()
+    def make_world(self):
+        Sky()
 
-        self.sun = DirectionalLight()
-        self.sun.look_at(Vec3(1, -2, -1))
+        sun = DirectionalLight()
+        sun.look_at(Vec3(1, -2, -1))
+        AmbientLight(color=color.rgba(150, 160, 180, 255))
 
-        self.ambient = AmbientLight(color=color.rgba(130, 140, 160, 255))
-
-        self.ground = Entity(
+        Entity(
             model="plane",
             scale=2500,
             position=(0, -0.08, 200),
             texture="white_cube",
             texture_scale=(250, 250),
-            color=color.rgb(79, 132, 73),
+            color=color.rgb(73, 139, 76),
         )
 
     def make_road(self):
@@ -58,7 +73,7 @@ class DriveGame(Entity):
                 parent=segment,
                 model="cube",
                 scale=(12, 0.12, self.ROAD_LENGTH),
-                color=color.rgb(52, 55, 63),
+                color=color.rgb(43, 47, 59),
             )
 
             for side in (-1, 1):
@@ -67,7 +82,7 @@ class DriveGame(Entity):
                     model="cube",
                     position=(side * 6.12, 0.08, 0),
                     scale=(0.22, 0.08, self.ROAD_LENGTH),
-                    color=color.rgb(240, 240, 230),
+                    color=color.rgb(225, 235, 240),
                 )
 
             self.road_segments.append(segment)
@@ -77,25 +92,24 @@ class DriveGame(Entity):
                 model="cube",
                 position=(0, 0.09, index * 8),
                 scale=(0.14, 0.04, 3.5),
-                color=color.rgb(240, 214, 120),
+                color=color.rgb(255, 220, 100),
             )
             self.road_markers.append(marker)
 
     def make_scenery(self):
-        for _ in range(100):
-            item = self.make_scenery_item(
-                kind=self.rng.choice(("tree", "pine", "rock", "building")),
-                x=self.rng.choice((-1, 1)) * self.rng.uniform(14, 65),
-                z=self.rng.uniform(-70, 900),
-                height=self.rng.uniform(5, 11),
+        for _ in range(90):
+            self.scenery.append(
+                self.make_scenery_item(
+                    x=self.rng.choice((-1, 1)) * self.rng.uniform(14, 60),
+                    z=self.rng.uniform(-80, 900),
+                    height=self.rng.uniform(5, 11),
+                )
             )
-            self.scenery.append(item)
 
-    def make_scenery_item(self, kind, x, z, height):
+    def make_scenery_item(self, x, z, height):
         item = Entity(position=(x, 0, z))
 
-        if kind == "tree":
-            # Cube trunk and sphere canopy.
+        if self.rng.random() < 0.7:
             Entity(
                 parent=item,
                 model="cube",
@@ -109,40 +123,11 @@ class DriveGame(Entity):
                 y=height + 1,
                 scale=(3.5, 4, 3.5),
                 color=self.rng.choice((
-                    color.rgb(43, 125, 58),
-                    color.rgb(53, 137, 65),
-                    color.rgb(73, 145, 70),
+                    color.rgb(35, 120, 57),
+                    color.rgb(45, 139, 65),
+                    color.rgb(75, 145, 70),
                 )),
             )
-
-        elif kind == "pine":
-            # Stacked, progressively smaller spheres make a simple pine shape.
-            Entity(
-                parent=item,
-                model="cube",
-                y=height / 2,
-                scale=(0.35, height, 0.35),
-                color=color.rgb(105, 72, 45),
-            )
-            for tier in range(3):
-                size = 3.5 - tier * 0.65
-                Entity(
-                    parent=item,
-                    model="sphere",
-                    y=height * 0.45 + tier * 1.7,
-                    scale=(size, 3.1, size),
-                    color=color.rgb(32, 91 + tier * 10, 53),
-                )
-
-        elif kind == "rock":
-            Entity(
-                parent=item,
-                model="sphere",
-                y=0.9,
-                scale=(height * 0.7, height * 0.5, height * 0.8),
-                color=color.rgb(105, 105, 111),
-            )
-
         else:
             building_height = height * 1.6
             Entity(
@@ -151,9 +136,9 @@ class DriveGame(Entity):
                 y=building_height / 2,
                 scale=(4, building_height, 4),
                 color=self.rng.choice((
-                    color.rgb(71, 78, 103),
-                    color.rgb(91, 79, 96),
-                    color.rgb(89, 99, 105),
+                    color.rgb(57, 73, 105),
+                    color.rgb(84, 70, 99),
+                    color.rgb(73, 94, 101),
                 )),
             )
 
@@ -163,7 +148,7 @@ class DriveGame(Entity):
                     model="cube",
                     position=(0, 1.2 + floor * 3, -2.02),
                     scale=(1.1, 0.8, 0.05),
-                    color=color.rgb(143, 205, 225),
+                    color=color.rgb(110, 205, 235),
                 )
 
         return item
@@ -176,14 +161,14 @@ class DriveGame(Entity):
             model="cube",
             position=(0, 0.65, 0),
             scale=(1.9, 0.5, 3.8),
-            color=color.rgb(194, 31, 38),
+            color=color.rgb(235, 48, 66),
         )
         Entity(
             parent=car,
             model="cube",
             position=(0, 0.91, 0.95),
             scale=(1.72, 0.28, 1.5),
-            color=color.rgb(174, 25, 33),
+            color=color.rgb(195, 28, 47),
         )
         Entity(
             parent=car,
@@ -197,14 +182,7 @@ class DriveGame(Entity):
             model="cube",
             position=(0, 1.03, -0.28),
             scale=(1.38, 0.43, 1.62),
-            color=color.rgb(72, 132, 157),
-        )
-        Entity(
-            parent=car,
-            model="cube",
-            position=(0, 0.46, -1.95),
-            scale=(1.72, 0.22, 0.2),
-            color=color.rgb(110, 20, 25),
+            color=color.rgb(75, 165, 195),
         )
 
         for side in (-1, 1):
@@ -213,14 +191,14 @@ class DriveGame(Entity):
                 model="cube",
                 position=(side * 0.62, 0.74, 1.96),
                 scale=(0.38, 0.15, 0.06),
-                color=color.rgb(255, 240, 185),
+                color=color.rgb(255, 245, 190),
             )
             Entity(
                 parent=car,
                 model="cube",
                 position=(side * 0.63, 0.74, -1.96),
                 scale=(0.34, 0.15, 0.06),
-                color=color.rgb(240, 35, 26),
+                color=color.rgb(255, 35, 26),
             )
 
             for wheel_z in (-1.25, 1.25):
@@ -232,40 +210,11 @@ class DriveGame(Entity):
                     color=color.rgb(23, 25, 29),
                 )
 
-                Entity(
-                    parent=car,
-                    model="sphere",
-                    position=(side * 1.08, 0.4, wheel_z),
-                    scale=(0.19, 0.19, 0.26),
-                    color=color.rgb(132, 137, 143),
-                )
-
         return car
-
-    def make_traffic(self):
-        paint_colors = (
-            color.rgb(38, 92, 181),
-            color.rgb(225, 219, 198),
-            color.rgb(40, 145, 100),
-            color.rgb(221, 130, 34),
-            color.rgb(128, 75, 164),
-        )
-
-        for index in range(8):
-            car = self.make_traffic_car(
-                lane=self.rng.choice((-3.5, 0, 3.5)),
-                z=55 + index * 65,
-                paint=self.rng.choice(paint_colors),
-            )
-            car.cruise_speed = self.rng.uniform(18, 65)
-            car.lane_center = car.x
-            car.lane_phase = self.rng.uniform(0, math.tau)
-            car.lane_amplitude = self.rng.uniform(0.15, 0.65)
-            car.lane_rate = self.rng.uniform(0.25, 0.7)
-            self.traffic.append(car)
 
     def make_traffic_car(self, lane, z, paint):
         car = Entity(position=(lane, 0, z))
+        car.is_traffic = True
 
         Entity(
             parent=car,
@@ -294,66 +243,194 @@ class DriveGame(Entity):
 
         return car
 
-    def make_hud(self):
-        self.speed_text = Text(
-            text="0 km/h",
-            position=(-0.86, 0.44),
-            scale=1.8,
-            background=True,
+    def make_traffic(self):
+        paints = (
+            color.rgb(38, 92, 181),
+            color.rgb(225, 219, 198),
+            color.rgb(40, 145, 100),
+            color.rgb(221, 130, 34),
+            color.rgb(128, 75, 164),
+        )
+
+        for index in range(9):
+            car = self.make_traffic_car(
+                lane=self.rng.choice(self.LANES),
+                z=55 + index * 75,
+                paint=self.rng.choice(paints),
+            )
+            car.cruise_speed = self.rng.uniform(18, 48)
+            self.traffic.append(car)
+
+    def make_pickup(self, kind, lane, z):
+        pickup = Entity(position=(lane, 1.25, z))
+        pickup.kind = kind
+        pickup.spin = self.rng.uniform(0, 360)
+
+        if kind == "orb":
+            pickup.model = "sphere"
+            pickup.scale = 0.85
+            pickup.color = color.rgb(40, 230, 255)
+        else:
+            pickup.model = "cube"
+            pickup.scale = (0.8, 0.35, 1.5)
+            pickup.color = color.rgb(255, 155, 25)
+
+        pickup.collider = "sphere"
+        self.pickups.append(pickup)
+
+    def make_pickups(self):
+        for row in range(45):
+            z = 35 + row * 55
+            lane = self.rng.choice(self.LANES)
+            self.make_pickup("orb", lane, z)
+
+            if row % 4 == 2:
+                other_lane = self.rng.choice(
+                    [lane_option for lane_option in self.LANES
+                     if lane_option != lane]
+                )
+                self.make_pickup("boost", other_lane, z + 22)
+
+    def make_finish_gate(self):
+        self.finish_gate = Entity(position=(0, 0, self.FINISH_DISTANCE))
+        for side in (-1, 1):
+            Entity(
+                parent=self.finish_gate,
+                model="cube",
+                position=(side * 6, 3, 0),
+                scale=(0.45, 6, 0.45),
+                color=color.rgb(255, 205, 60),
+            )
+        Entity(
+            parent=self.finish_gate,
+            model="cube",
+            position=(0, 6, 0),
+            scale=(12, 0.45, 0.45),
+            color=color.rgb(255, 205, 60),
         )
         Text(
-            text="Arrows: drive    SPACE: brake    R: reset",
-            position=(-0.86, 0.39),
-            scale=0.8,
+            parent=self.finish_gate,
+            text="FINISH",
+            position=(-0.7, 0.55),
+            scale=2,
+            billboard=True,
+            color=color.white,
+        )
+
+    def make_hud(self):
+        self.hud = Text(
+            text="",
+            position=(-0.86, 0.45),
+            scale=1.15,
             background=True,
+        )
+        self.help_text = Text(
+            text="W/↑ accelerate  S/↓/SPACE brake  A/D or ←/→ steer  SHIFT boost  R restart",
+            position=(-0.86, -0.46),
+            scale=0.75,
+            background=True,
+        )
+        self.status_text = Text(
+            text="",
+            origin=(0, 0),
+            position=(0, 0.1),
+            scale=2.3,
+            background=True,
+            enabled=False,
         )
 
     def set_camera(self):
-        camera.position = (0, 5.8, -12)
-        camera.rotation = (13, 0, 0)
+        camera.position = (0, 6.2, -13)
+        camera.rotation = (14, 0, 0)
         camera.fov = 85
 
     def reset_game(self):
+        self.distance = 0
         self.speed = 0
+        self.nitro = 100
+        self.time_left = self.STARTING_TIME
+        self.orbs = 0
+        self.lives = 3
+        self.game_over = False
+        self.invulnerable = 0
+
         self.car.position = (0, 0.05, 0)
         self.car.rotation = (0, 0, 0)
 
         for index, vehicle in enumerate(self.traffic):
-            vehicle.x = self.rng.choice((-3.5, 0, 3.5))
-            vehicle.z = 55 + index * 65
-            vehicle.lane_center = vehicle.x
-            vehicle.lane_phase = self.rng.uniform(0, math.tau)
-            vehicle.cruise_speed = self.rng.uniform(18, 65)
+            vehicle.x = self.rng.choice(self.LANES)
+            vehicle.z = 55 + index * 75
+            vehicle.cruise_speed = self.rng.uniform(18, 48)
+
+        for pickup in self.pickups:
+            destroy(pickup)
+        self.pickups.clear()
+        self.make_pickups()
+
+        self.finish_gate.z = self.FINISH_DISTANCE
+        self.status_text.enabled = False
+
+    def end_game(self, won):
+        self.game_over = True
+        self.speed = 0
+        self.status_text.text = (
+            "HIGHWAY CLEARED!\nYou made it!" if won
+            else "RUN OVER\nPress R to try again"
+        )
+        self.status_text.enabled = True
 
     def update(self):
         dt = min(time.dt, 0.04)
 
+        if held_keys["r"] and not self.reset_was_pressed:
+            self.reset_game()
+        self.reset_was_pressed = held_keys["r"]
+
+        if self.game_over:
+            return
+
+        self.time_left -= dt
+        self.invulnerable = max(0, self.invulnerable - dt)
+
         accelerating = held_keys["w"] or held_keys["up arrow"]
-        braking = (
-            held_keys["s"]
-            or held_keys["down arrow"]
-            or held_keys["space"]
-        )
+        braking = held_keys["s"] or held_keys["down arrow"] or held_keys["space"]
         steering = (
             float(held_keys["d"] or held_keys["right arrow"])
             - float(held_keys["a"] or held_keys["left arrow"])
         )
 
+        boosting = (
+            held_keys["shift"] and self.nitro > 0 and self.speed > 8
+        )
+
         if accelerating:
-            self.speed += 30 * dt
+            self.speed += 32 * dt
         else:
-            self.speed -= 7 * dt
+            self.speed -= 8 * dt
 
         if braking:
-            self.speed -= 45 * dt
+            self.speed -= 48 * dt
 
-        self.speed = max(0, min(self.MAX_SPEED, self.speed))
+        if boosting:
+            self.speed += 40 * dt
+            self.nitro = max(0, self.nitro - 30 * dt)
+        else:
+            self.nitro = min(100, self.nitro + 4 * dt)
 
-        self.car.x += steering * (2.4 + self.speed * 0.045) * dt
-        self.car.x = max(-4.6, min(4.6, self.car.x))
-        self.car.rotation_y = -steering * min(self.speed * 0.35, 13)
+        self.speed = max(0, min(95 if boosting else 65, self.speed))
+
+        self.car.x += steering * (2.8 + self.speed * 0.05) * dt
+        self.car.x = max(-4.7, min(4.7, self.car.x))
+
+        self.car.rotation_y = -steering * 7
+        self.car.rotation_z = -steering * 5
 
         travel = self.speed * dt
+        self.distance += travel
+        self.car.blink = self.invulnerable > 0
+        self.car.visible = (
+            self.invulnerable <= 0 or int(self.invulnerable * 12) % 2 == 0
+        )
 
         for segment in self.road_segments:
             segment.z -= travel
@@ -365,48 +442,67 @@ class DriveGame(Entity):
             if marker.z < -10:
                 marker.z += 960
 
-        for index, item in enumerate(self.scenery):
+        for item in self.scenery:
             item.z -= travel
-
             if item.z < -90:
-                old_z = item.z
-                destroy(item)
-                self.scenery[index] = self.make_scenery_item(
-                    kind=self.rng.choice(("tree", "pine", "rock", "building")),
-                    x=self.rng.choice((-1, 1)) * self.rng.uniform(14, 65),
-                    z=old_z + 1000,
-                    height=self.rng.uniform(5, 11),
-                )
+                item.z += 1000
+                item.x = self.rng.choice((-1, 1)) * self.rng.uniform(14, 60)
 
         for vehicle in self.traffic:
-            relative_speed = self.speed - vehicle.cruise_speed
-            vehicle.z -= relative_speed * dt
+            vehicle.z -= (self.speed - vehicle.cruise_speed) * dt
+            if vehicle.z < -18:
+                vehicle.z += self.rng.uniform(650, 900)
+                vehicle.x = self.rng.choice(self.LANES)
+                vehicle.cruise_speed = self.rng.uniform(18, 48)
 
-            vehicle.lane_phase += vehicle.lane_rate * dt
-            vehicle.x = vehicle.lane_center + math.sin(
-                vehicle.lane_phase
-            ) * vehicle.lane_amplitude
+            if (
+                self.invulnerable <= 0
+                and abs(vehicle.z) < 3.1
+                and abs(vehicle.x - self.car.x) < 2.0
+            ):
+                self.lives -= 1
+                self.speed *= 0.45
+                self.invulnerable = 1.6
+                vehicle.z += 100
+                if self.lives <= 0:
+                    self.end_game(False)
 
-            if vehicle.z < -14:
-                vehicle.z += self.rng.uniform(430, 650)
-                vehicle.lane_center = self.rng.choice((-3.5, 0, 3.5))
-                vehicle.x = vehicle.lane_center
-                vehicle.cruise_speed = self.rng.uniform(18, 65)
-                vehicle.lane_phase = self.rng.uniform(0, math.tau)
+        for pickup in self.pickups[:]:
+            pickup.z -= travel
+            pickup.rotation_y += 100 * dt
 
-            if abs(vehicle.z) < 2.6 and abs(vehicle.x - self.car.x) < 1.8:
-                self.speed = min(self.speed, 8)
+            if pickup.z < -15:
+                self.pickups.remove(pickup)
+                destroy(pickup)
+                continue
 
-        camera_target = self.car.position + Vec3(0, 5.8, -12)
-        camera.position = lerp(camera.position, camera_target, min(1, dt * 4))
-        camera.look_at(self.car.position + Vec3(0, 1, 8))
+            if abs(pickup.z) < 2.5 and abs(pickup.x - self.car.x) < 1.8:
+                if pickup.kind == "orb":
+                    self.orbs += 1
+                else:
+                    self.nitro = min(100, self.nitro + 45)
 
-        self.speed_text.text = f"{int(self.speed * 5)} km/h"
+                self.pickups.remove(pickup)
+                destroy(pickup)
 
-        reset_pressed = held_keys["r"]
-        if reset_pressed and not self.reset_was_pressed:
-            self.reset_game()
-        self.reset_was_pressed = reset_pressed
+        self.finish_gate.z = self.FINISH_DISTANCE - self.distance
+
+        if self.time_left <= 0:
+            self.end_game(False)
+        elif self.distance >= self.FINISH_DISTANCE:
+            if self.orbs >= self.TARGET_ORBS:
+                self.end_game(True)
+            else:
+                self.end_game(False)
+
+        self.hud.text = (
+            f" SPEED  {int(self.speed * 5)} km/h"
+            f"     DISTANCE  {int(self.distance)}/{self.FINISH_DISTANCE} m"
+            f"\n ORBS  {self.orbs}/{self.TARGET_ORBS}"
+            f"     LIVES  {self.lives}"
+            f"     NITRO  {int(self.nitro)}%"
+            f"     TIME  {max(0, int(self.time_left))} s"
+        )
 
 
 if __name__ == "__main__":
